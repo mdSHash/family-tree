@@ -330,3 +330,103 @@ html.theme-anim *{transition:background-color .45s ease,border-color .45s ease,c
 .inst-hero img{width:64px;height:64px;border-radius:16px;box-shadow:var(--shadow)}
 
 .fulln{font-size:12.5px;color:var(--muted);line-height:1.7;margin:-2px 0 4px}
+
+/* =====================================================================
+   GARDEN: the whole app sits in a sky over a field. Day follows the
+   light theme, night follows the dark theme.
+   ===================================================================== */
+:root{
+  --sky1:#2F5F94; --sky2:#6E9ECB; --sky3:#DCE8E6; --treeline:#6D8A7D; --fieldfar:#9AAF77; --fieldnear:#4F7432;
+  --grass1:#587E39; --grass2:#7D9757; --grass3:#36551F;
+  --fol1:#34502B; --fol2:#4D6C3B; --fol3:#7A9659; --sage:#8A9A80;
+  --bark:#5B4637; --barkdk:#2F231B; --barkhi:#8A6E58;
+  --glass:rgba(255,255,255,.12); --glass-b:rgba(255,255,255,.28); --on-sky:#fff;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --sky1:#030712; --sky2:#0B1830; --sky3:#1C2A38; --treeline:#0D1712; --fieldfar:#1B281C; --fieldnear:#121D10;
+  --grass1:#1D2D19; --grass2:#26381F; --grass3:#0F1A0C;
+  --fol1:#18251A; --fol2:#24361F; --fol3:#3A5230; --sage:#5F6D58;
+  --bark:#4A3C32; --barkdk:#211912; --barkhi:#6B5A4C;
+  --glass:rgba(255,255,255,.07); --glass-b:rgba(255,255,255,.18);}}
+:root[data-theme="dark"]{
+  --sky1:#030712; --sky2:#0B1830; --sky3:#1C2A38; --treeline:#0D1712; --fieldfar:#1B281C; --fieldnear:#121D10;
+  --grass1:#1D2D19; --grass2:#26381F; --grass3:#0F1A0C;
+  --fol1:#18251A; --fol2:#24361F; --fol3:#3A5230; --sage:#5F6D58;
+  --bark:#4A3C32; --barkdk:#211912; --barkhi:#6B5A4C;
+  --glass:rgba(255,255,255,.07); --glass-b:rgba(255,255,255,.18);}
+
+/* header melts into the sky */
+.app>.top{background:var(--sky1);border-bottom:0;color:var(--on-sky)}
+.app>.top .brand h1{color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.25)}
+.app>.top .stats{color:rgba(255,255,255,.75)} .app>.top .stats b{color:#fff}
+.app>.top .ibtn{background:var(--glass);border-color:var(--glass-b);color:#fff;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+.app>.top .ibtn:hover{background:rgba(255,255,255,.22)}
+.app>.top .search input{background:var(--glass);border-color:var(--glass-b);color:#fff}
+.app>.top .search input::placeholder{color:rgba(255,255,255,.65)}
+.app>.top .search svg{color:rgba(255,255,255,.75)}
+.app>.top .chip-ro,.app>.top .offline{background:rgba(255,255,255,.16);color:#fff;border-color:transparent}
+.vp{background:var(--sky1)}
+#sky{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:0}
+.stage{z-index:1}
+#flyers{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2}#flyers.off{display:none}
+.flap{transform-box:fill-box;transform-origin:center;animation:flap .17s ease-in-out infinite alternate}@keyframes flap{to{transform:scaleX(.28)}}
+.cloud{fill:#fff;opacity:.62}#sky.night .cloud{fill:#9fb0c8;opacity:.06}
+.star{fill:#fff}
+.drift{animation:drift linear infinite}@keyframes drift{from{transform:translateX(-30vw)}to{transform:translateX(130vw)}}
+.twinkle{animation:tw 3.5s ease-in-out infinite alternate}@keyframes tw{to{opacity:.2}}
+#globe{z-index:1;background:transparent}
+.empty{z-index:4}
+.empty-in{background:var(--surface);border-radius:24px;padding:26px 22px;box-shadow:var(--shadow)}
+
+/* classic cards on the sky */
+.lk{stroke:rgba(255,255,255,.78)} .lk.m{stroke:var(--accent)}
+.card{--c:var(--male)}
+.card.mini{width:96px;height:120px;padding:10px 6px 8px;gap:4px;border-radius:16px}
+.card.mini .ph{width:52px;height:52px}
+.card.mini .nm{font-size:13px;min-height:0;-webkit-line-clamp:1;line-height:1.3}
+.card.mini .yr{font-size:11px}
+.card .fold,.nd .fold{position:absolute;top:-10px;left:-10px;min-width:30px;height:30px;padding:0 7px;border-radius:99px;border:2px solid var(--surface);background:var(--brand);color:var(--brand-ink);font-weight:700;font-size:13px;display:grid;place-items:center;box-shadow:var(--shadow);z-index:2}
+.card .fold.open{background:var(--surface-2);color:var(--muted);border-color:var(--border)}
+
+/* radial/globe labels readable on the sky */
+.nd text{paint-order:stroke;stroke:var(--surface);stroke-width:4px;stroke-linejoin:round}
+#links.scene .ring{stroke:rgba(255,255,255,.35)}
+
+/* ---------- painted tree ---------- */
+#links.painted{pointer-events:auto;overflow:visible}
+.painted .bark{fill:url(#barkG)} .painted .bark.on{fill:var(--accent)}
+.painted .bkl{fill:none;stroke:var(--barkdk);stroke-width:1.2;stroke-linecap:round;opacity:.45}
+.painted .bhl{fill:none;stroke:var(--barkhi);stroke-linecap:round;opacity:.35}
+.painted .folA{fill:var(--fol1)} .painted .folB{fill:var(--fol2)} .painted .folC{fill:var(--fol3)}
+.painted .mound{fill:var(--grass2)}
+.painted .tie{stroke:var(--surface);stroke-width:4;stroke-linecap:round}
+.painted .pill{cursor:pointer}
+.painted .pc{fill:var(--surface);stroke:var(--border);stroke-width:1.5;filter:drop-shadow(0 3px 6px rgba(40,30,20,.16))}
+.painted .pill:hover .pc{stroke:var(--bark)}
+.painted .pill.sel .pc{stroke:var(--accent);stroke-width:3.5}
+.painted .pill.hl .pc{fill:var(--accent-soft);stroke:var(--accent)}
+.painted .pill.ghost .pc{stroke-dasharray:6 5}
+.painted .pr{fill:none;stroke:var(--c);stroke-width:3}
+.painted .pill.dec image{filter:grayscale(1)} .painted .pill.dec .pr{stroke:var(--dec)}
+.painted text{direction:rtl;text-anchor:start;pointer-events:none}
+.painted .pn{font:600 14.5px var(--f-body);fill:var(--ink)} .painted .ps{font:400 12px var(--f-body);fill:var(--muted)}
+.painted .fold{cursor:pointer} .painted .fold circle{fill:var(--brand);stroke:var(--surface);stroke-width:2.5}
+.painted .fold text{fill:var(--brand-ink);font:700 12px var(--f-body);text-anchor:middle;dominant-baseline:central;direction:ltr}
+.painted .pill.pulse .pc{animation:ppulse 1.2s ease 2}@keyframes ppulse{50%{stroke:var(--accent);stroke-width:9}}
+.grow{stroke-dasharray:1;stroke-dashoffset:1;animation:grow 1.1s cubic-bezier(.3,.7,.3,1) forwards}@keyframes grow{to{stroke-dashoffset:0}}
+.pop{transform-box:fill-box;transform-origin:center;animation:pop .5s .75s cubic-bezier(.3,1.6,.5,1) both}@keyframes pop{from{transform:scale(0)}to{transform:scale(1)}}
+
+/* ---------- 3D garden ---------- */
+#g3{position:absolute;inset:0;z-index:1}
+.gl3d{display:block;touch-action:none;cursor:grab}.gl3d.drag{cursor:grabbing}
+#tags3{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:3}
+.tag3{position:absolute;left:0;top:0;display:flex;align-items:center;gap:8px;min-height:44px;padding:4px 4px 4px 13px;border-radius:999px;border:1.5px solid var(--border);background:color-mix(in srgb,var(--surface) 93%,transparent);box-shadow:0 4px 14px rgba(20,25,15,.2);pointer-events:auto;text-align:right;max-width:210px;will-change:transform,opacity;transition:border-color .15s,opacity .35s}
+.tag3.hid{opacity:0!important;pointer-events:none}
+.tag3 img{flex:none;width:36px;height:36px;border-radius:50%;border:2.5px solid var(--male);background:var(--surface-2);object-fit:cover}
+.tag3.f img{border-color:var(--female)} .tag3.dec img{filter:grayscale(1);border-color:var(--dec)}
+.tag3 span{min-width:0} .tag3 b{display:block;font-size:14px;font-weight:600;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tag3 small{display:block;font-size:11.5px;color:var(--muted);line-height:1.2}
+.tag3.sp{border-style:dashed}
+.tag3.sel{border:3px solid var(--accent)} .tag3.hit{border:2.5px dashed var(--accent)}
+.vseg button{padding:0 9px}
+@media (max-width:520px){.vseg button{padding:0 7px;font-size:12.5px}}

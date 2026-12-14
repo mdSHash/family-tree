@@ -4,6 +4,8 @@ import { registerSW } from 'virtual:pwa-register';
 import { avatarURL, ageGroup } from './avatars.js';
 import { colorMap, legendFor, layoutTree, layoutRadial, classicScene, renderSVG, branchPoint, firstName } from './scene.js';
 import { Globe } from './globe.js';
+import { drawSky, startFlyers, isNight } from './sky.js';
+import { layoutPainted, renderPainted, PILL } from './paint.js';
 import { THEMES, QUALITY, posterLayout, drawPoster, renderPNG, posterDims } from './poster.js';
 
 const $=s=>document.querySelector(s);
@@ -11,7 +13,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const AR=n=>(n==null||n==='')?'':Number(n).toLocaleString('ar-EG',{useGrouping:false});
 const NOW_Y=new Date().getFullYear();
 const CW=148,CH=178,SG=16,HG=28,VG=78,TG=120;
-const S={people:new Map(),real:new Map(),meta:{name:''},demo:false,canWrite:false,sel:null,focus:null,hl:new Set(),lay:null,loaded:false,mode:'loading',kids:new Map(),code:null,treeId:null,role:null,viewCode:null,editCode:null};
+const S={people:new Map(),real:new Map(),meta:{name:''},demo:false,canWrite:false,sel:null,focus:null,hl:new Set(),lay:null,loaded:false,mode:'loading',kids:new Map(),code:null,treeId:null,role:null,viewCode:null,editCode:null,folds:new Set(),fresh:new Set(),compact:false};
 let OB=null, LIVE=null;
 const P=id=>id?S.people.get(id):null;
 const isF=p=>p&&p.gender==='f';
@@ -75,6 +77,7 @@ function pickRoots(){
   return roots;
 }
 let D={CW,CH,SG,HG,VG,TG};
+const MINI={CW:96,CH:120,SG:10,HG:12,VG:56,TG:80};
 function unitW(n){ return n.ref?D.CW:(1+n.spouses.length)*D.CW+n.spouses.length*D.SG; }
 function measure(n){ const uw=unitW(n); if(n.ref||!n.children.length){ n.w=uw; return uw; }
   n.cw=n.children.reduce((s,c)=>s+measure(c),0)+D.HG*(n.children.length-1); n.w=Math.max(uw,n.cw); return n.w; }
@@ -89,11 +92,13 @@ function layout(dims,rootId){
     const order=sp.map(s=>s.id);
     const oIdx=k=>{ const kp=P(k); const o=kp.father===id?kp.mother:kp.father; const i=order.indexOf(o); return i<0?999:i; };
     const kids=kidsOf(id).slice().sort((a,b)=>oIdx(a)-oIdx(b)||byBirth(a,b));
-    const n={id,depth,spouses:sp,children:[]};
+    const n={id,depth,spouses:sp,children:[],kids:kids.length};
+    if(kids.length&&S.folds.has(id)){ n.folded=descCount(id)-1; return n; }
     for(const k of kids){ if(placed.has(k)) continue; if(shown.has(k)) n.children.push({ref:true,id:k,depth:depth+1}); else n.children.push(build(k,depth+1)); }
     return n;
   }
-  const forest=[]; for(const r of (rootId?[rootId]:pickRoots())){ if(shown.has(r)) continue; forest.push(build(r,0)); }
+  const hidden=new Set(); for(const f of S.folds){ if(!P(f)) continue; const st=[...kidsOf(f)]; while(st.length){ const d=st.pop(); if(hidden.has(d)) continue; hidden.add(d); spousesOf(d).forEach(x=>hidden.add(x)); st.push(...kidsOf(d)); } }
+  const forest=[]; for(const r of (rootId?[rootId]:pickRoots())){ if(shown.has(r)||(hidden.has(r)&&!rootId)) continue; forest.push(build(r,0)); }
   let x=0; for(const t of forest){ measure(t); place(t,x,0); x+=t.w+tG; }
   const W=Math.max(cW,x-tG),cards=[],links=[]; let maxY=cH,maxD=0;
   function collect(n){
@@ -116,30 +121,47 @@ function layout(dims,rootId){
 /* ---------- render ---------- */
 const stage=$('#stage'),vp=$('#vp');
 function render(){
-  const L=layout(); S.forest=L.forest; S.colors=colorMap(L.forest,S.colorMode,P);
+  const compact=S.compact&&S.view==='classic';
+  const L=layout(compact?MINI:null); S.forest=L.forest; S.colors=colorMap(L.forest,S.colorMode,P);
   const hl=S.hl, sv=$('#links'), view=S.view, gl=$('#globe');
-  stage.hidden=view==='globe'; gl.hidden=view!=='globe';
-  if(view==='tree'||view==='radial'){
-    const sc=S.scene=(view==='tree'?layoutTree:layoutRadial)(L.forest,P,S.colors);
+  const fresh=S.fresh; S.fresh=new Set();
+  stage.hidden=view==='globe'||view==='garden'; gl.hidden=view!=='globe'; $('#g3').hidden=view!=='garden'; $('#tags3').hidden=view!=='garden';
+  sv.classList.toggle('scene',view==='radial'); sv.classList.toggle('painted',view==='tree');
+  const canFold=true;
+  if(view==='tree'){
+    const sc=S.scene=layoutPainted(L.forest,P,S.colors);
+    const pos=new Map(); for(const [id,n] of sc.pos) pos.set(id,{x:n.x-PILL.W/2,y:n.y-PILL.H/2,kind:n.kind,w:PILL.W,h:PILL.H});
+    S.lay={W:sc.W,H:sc.H,pos,cards:sc.nodes,gens:L.gens,classic:L};
+    stage.style.width=sc.W+'px'; stage.style.height=sc.H+'px'; sv.setAttribute('width',sc.W); sv.setAttribute('height',sc.H);
+    sv.innerHTML=renderPainted(sc,{P,img:imgSrc,yearsTxt,nameOf:shortName,sel:S.sel,hl,fresh,canFold}); $('#cards').innerHTML='';
+  } else if(view==='radial'){
+    const sc=S.scene=layoutRadial(L.forest,P,S.colors);
     const pos=new Map(); for(const [id,n] of sc.pos) pos.set(id,{x:n.x-CW/2,y:n.y-CH/2,kind:n.kind});
     S.lay={W:sc.W,H:sc.H,pos,cards:sc.nodes,gens:L.gens,classic:L};
     stage.style.width=sc.W+'px'; stage.style.height=sc.H+'px'; sv.setAttribute('width',sc.W); sv.setAttribute('height',sc.H);
-    sv.classList.add('scene'); sv.innerHTML=renderSVG(sc,{P:PD,img:imgSrc,yearsTxt,sel:S.sel,hl}); $('#cards').innerHTML='';
+    sv.innerHTML=renderSVG(sc,{P:PD,img:imgSrc,yearsTxt,sel:S.sel,hl}); $('#cards').innerHTML='';
   } else if(view==='globe'){
     S.lay={...L,classic:L}; if(S.people.size){ const G=ensureGlobe(); G.setData({forest:L.forest,P:PD,colors:S.colors,theme:globeTheme()}); G.setSelected(S.sel); G.start(); }
+  } else if(view==='garden'){
+    S.lay={...L,classic:L}; if(S.people.size) showGarden(L);
   } else {
-    S.lay={...L,classic:L}; sv.classList.remove('scene');
+    S.lay={...L,classic:L};
     stage.style.width=L.W+'px'; stage.style.height=L.H+'px'; sv.setAttribute('width',L.W); sv.setAttribute('height',L.H);
     sv.innerHTML=L.links.map(l=>{ const on=hl.size&&hl.has(l.a)&&hl.has(l.b);
       return l.t==='m'?`<path class="lk m${on?' hl':''}" d="M${l.x1} ${l.y}H${l.x2}"/>`:`<path class="lk${on?' hl':''}" d="M${l.ax} ${l.ay}V${l.by}H${l.cx}V${l.cy}"/>`; }).join('');
-    const tint=S.colorMode!=='gender';
+    const tint=S.colorMode!=='gender'; const kidCount=new Map(); for(const c of L.cards) if(c.kind==='p') kidCount.set(c.id,c);
+    const foldInfo=new Map(); (function w(n){ if(n.ref) return; foldInfo.set(n.id,n); n.children.forEach(w); })({ref:false,children:L.forest,id:null});
     $('#cards').innerHTML=L.cards.map(c=>{ const p=P(c.id); if(!p) return '';
-      const cls=['card',isF(p)?'f':'m',p.deceased?'dec':'',S.sel===c.id?'sel':'',hl.has(c.id)?'hl':'',(c.kind==='ref'||c.kind==='dup')?'ghost':''].join(' ');
-      const tag=(c.kind==='ref'||c.kind==='dup')?`<span class="tag">${c.kind==='ref'?'متجوز في فرع تاني':'موجود في فرع تاني'}</span>`:'';
-      return `<button class="${cls}" style="left:${c.x}px;top:${c.y}px${tint?`;--c:${S.colors.get(c.id)}`:''}" data-id="${esc(c.id)}" data-k="${c.kind}" aria-label="${esc(fullName(p))}"><span class="ph">${ph(p)}</span><span class="nm">${esc(shortName(p))}</span><span class="yr">${yearsTxt(p)||'&nbsp;'}</span>${tag}</button>`; }).join('');
+      const cls=['card',compact?'mini':'',isF(p)?'f':'m',p.deceased?'dec':'',S.sel===c.id?'sel':'',hl.has(c.id)?'hl':'',(c.kind==='ref'||c.kind==='dup')?'ghost':''].join(' ');
+      const tag=(c.kind==='ref'||c.kind==='dup')&&!compact?`<span class="tag">${c.kind==='ref'?'متجوز في فرع تاني':'موجود في فرع تاني'}</span>`:'';
+      const fi=c.kind==='p'?foldInfo.get(c.id):null;
+      const fold=fi&&fi.kids&&canFold?`<span class="fold${fi.folded?'':' open'}" data-fold="${esc(c.id)}" title="${fi.folded?'افرد الفرع':'اطوي الفرع'}">${fi.folded?'+'+AR(fi.folded):'−'}</span>`:'';
+      return `<button class="${cls}" style="left:${c.x}px;top:${c.y}px${tint?`;--c:${S.colors.get(c.id)}`:''}" data-id="${esc(c.id)}" data-k="${c.kind}" aria-label="${esc(fullName(p))}"><span class="ph">${ph(p)}</span><span class="nm">${esc(compact?givenName(p):shortName(p))}</span><span class="yr">${yearsTxt(p)||'&nbsp;'}</span>${tag}${fold}</button>`; }).join('');
   }
+  if(G_.garden&&view!=='garden') G_.garden.stop();
+  $('#g3Hint').hidden=view!=='garden'||!S.people.size;
   if(G_.globe&&view!=='globe') G_.globe.stop();
-  renderViewbar(L);
+  renderViewbar(L); updUndo();
   // stats
   const all=[...S.people.values()];
   $('#stats').innerHTML=all.length?`<span><b>${AR(all.length)}</b> فرد</span><span><b>${AR(L.gens)}</b> ${L.gens===1?'جيل':'أجيال'}</span><span><b>${AR(all.filter(p=>!p.deceased).length)}</b> عايشين</span>`:'';
@@ -172,16 +194,16 @@ function apply(){ stage.style.transform=`translate(${view.x}px,${view.y}px) scal
 const clampK=k=>Math.min(2.2,Math.max(0.02,k));
 function zoomAt(f,cx,cy){ const r=vp.getBoundingClientRect(); cx??=r.width/2; cy??=r.height/2; const k=clampK(view.k*f); const wx=(cx-view.x)/view.k,wy=(cy-view.y)/view.k; view.k=k; view.x=cx-wx*k; view.y=cy-wy*k; apply(); }
 function animate(){ stage.classList.add('anim'); clearTimeout(animate.t); animate.t=setTimeout(()=>stage.classList.remove('anim'),520); }
-function fit(anim=true){ if(S.view==='globe'){ G_.globe?.fit(); return; } const L=S.lay; if(!L||!L.cards.length) return; const r=vp.getBoundingClientRect(); const pad=40;
+function fit(anim=true){ if(S.view==='globe'){ G_.globe?.fit(); return; } if(S.view==='garden'){ G_.garden?.fitView(); return; } const L=S.lay; if(!L||!L.cards.length) return; const r=vp.getBoundingClientRect(); const pad=40;
   const k=clampK(Math.min((r.width-pad*2)/L.W,(r.height-pad*2-60)/L.H,1));
   if(anim) animate(); view.k=k; view.x=(r.width-L.W*k)/2; view.y=Math.max(pad+30,(r.height-L.H*k)/2); apply(); }
-function centerOn(id){ if(S.view==='globe'){ G_.globe?.setSelected(id); return; } const c=S.lay?.pos.get(id); if(!c) return; const r=vp.getBoundingClientRect(); const k=Math.max(view.k,0.85);
+function centerOn(id){ if(S.view==='globe'){ G_.globe?.setSelected(id); return; } if(S.view==='garden'){ G_.garden?.setSelected(id); return; } const c=S.lay?.pos.get(id); if(!c) return; const cw=c.w||S.lay?.dims?.CW||CW, chh=c.h||S.lay?.dims?.CH||CH; const r=vp.getBoundingClientRect(); const k=Math.max(view.k,0.85);
   const sheetOpen=$('#sheet').classList.contains('open'); const wide=innerWidth>=900;
   const cx=wide&&sheetOpen?(r.width+380)/2:r.width/2; const cy=!wide&&sheetOpen?r.height*0.28:r.height/2;
-  animate(); view.k=k; view.x=cx-(c.x+CW/2)*k; view.y=cy-(c.y+CH/2)*k; apply();
-  setTimeout(()=>{ const el=stage.querySelector(`.card[data-id="${CSS.escape(id)}"][data-k="${c.kind}"]`)||stage.querySelector(`.nd[data-id="${CSS.escape(id)}"]`); if(el){ el.classList.remove('pulse'); void el.offsetWidth; el.classList.add('pulse'); } },420); }
+  animate(); view.k=k; view.x=cx-(c.x+cw/2)*k; view.y=cy-(c.y+chh/2)*k; apply();
+  setTimeout(()=>{ const el=stage.querySelector(`.card[data-id="${CSS.escape(id)}"][data-k="${c.kind}"]`)||stage.querySelector(`.nd[data-id="${CSS.escape(id)}"],.pill[data-id="${CSS.escape(id)}"]`); if(el){ el.classList.remove('pulse'); void el.offsetWidth; el.classList.add('pulse'); } },420); }
 const ptrs=new Map(); let downT=null,moved=false,last=null,pinch=null;
-vp.addEventListener('pointerdown',e=>{ if(S.view==='globe'||e.target.closest('.zoom,.fab,.banner,.branchbar,.empty button,.viewbar,.legend')) return;
+vp.addEventListener('pointerdown',e=>{ if(S.view==='globe'||S.view==='garden'||e.target.closest('.zoom,.fab,.banner,.branchbar,.empty button,.viewbar,.legend')) return;
   vp.setPointerCapture(e.pointerId); ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
   if(ptrs.size===1){ downT=e.target; moved=false; last={x:e.clientX,y:e.clientY,ox:e.clientX,oy:e.clientY}; vp.classList.add('drag'); }
   if(ptrs.size===2){ const [a,b]=[...ptrs.values()]; const r=vp.getBoundingClientRect(); pinch={d:Math.hypot(a.x-b.x,a.y-b.y),mx:(a.x+b.x)/2-r.left,my:(a.y+b.y)/2-r.top,k:view.k,x:view.x,y:view.y}; moved=true; } });
@@ -194,14 +216,14 @@ vp.addEventListener('pointermove',e=>{ if(!ptrs.has(e.pointerId)) return; ptrs.s
     last.x=e.clientX; last.y=e.clientY; } });
 function endPtr(e){ if(!ptrs.has(e.pointerId)) return; ptrs.delete(e.pointerId); if(ptrs.size<2) pinch=null;
   if(ptrs.size===1){ const v=[...ptrs.values()][0]; last={x:v.x,y:v.y,ox:v.x,oy:v.y}; }
-  if(ptrs.size===0){ vp.classList.remove('drag'); if(!moved&&e.type==='pointerup'){ const c=downT?.closest?.('.card,.nd'); if(c) selectPerson(c.dataset.id); else if(S.sel&&innerWidth<900) closeSheet(); } last=null; } }
+  if(ptrs.size===0){ vp.classList.remove('drag'); if(!moved&&e.type==='pointerup'){ const fd=downT?.closest?.('[data-fold]'); if(fd){ toggleFold(fd.dataset.fold); } else { const c=downT?.closest?.('.card,.nd,.pill'); if(c) selectPerson(c.dataset.id); else if(S.sel&&innerWidth<900) closeSheet(); } } last=null; } }
 vp.addEventListener('pointerup',endPtr); vp.addEventListener('pointercancel',endPtr);
-vp.addEventListener('wheel',e=>{ if(S.view==='globe') return; e.preventDefault(); const r=vp.getBoundingClientRect();
+vp.addEventListener('wheel',e=>{ if(S.view==='globe'||S.view==='garden') return; e.preventDefault(); const r=vp.getBoundingClientRect();
   const mouse=e.deltaMode===1||(e.deltaX===0&&Math.abs(e.deltaY)>=50&&Number.isInteger(e.deltaY));
   if(e.ctrlKey||mouse) zoomAt(Math.exp(-e.deltaY*(e.ctrlKey?0.01:0.0018)),e.clientX-r.left,e.clientY-r.top);
   else { view.x-=e.deltaX; view.y-=e.deltaY; apply(); } },{passive:false});
 vp.addEventListener('keydown',e=>{ if(e.key==='Enter'&&e.target.classList?.contains('card')) selectPerson(e.target.dataset.id); });
-$('#zIn').onclick=()=>{ if(S.view==='globe') return G_.globe?.zoomBy(1.25); animate();zoomAt(1.25);}; $('#zOut').onclick=()=>{ if(S.view==='globe') return G_.globe?.zoomBy(0.8); animate();zoomAt(0.8);}; $('#zFit').onclick=()=>fit();
+$('#zIn').onclick=()=>{ if(S.view==='garden') return G_.garden?.zoomBy(1.3); if(S.view==='globe') return G_.globe?.zoomBy(1.25); animate();zoomAt(1.25);}; $('#zOut').onclick=()=>{ if(S.view==='garden') return G_.garden?.zoomBy(0.77); if(S.view==='globe') return G_.globe?.zoomBy(0.8); animate();zoomAt(0.8);}; $('#zFit').onclick=()=>fit();
 
 /* ---------- sheet ---------- */
 function selectPerson(id){ S.sel=id; render(); openSheet(); }
@@ -238,6 +260,7 @@ function renderSheet(id){ const p=P(id); if(!p) return;
       ${edit?`<button class="btn" id="sEdit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>تعديل</button>`:''}
       <button class="btn" id="sBranch"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2.5"/><circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M12 7.5V12M6 16.5V14h12v2.5"/></svg>اعرض فرعه</button>
       <button class="btn" id="sRel">صلة القرابة</button>
+      ${kids.length?`<button class="btn" id="sFold">${S.folds.has(id)?'افرد ذريّته':'اطوي ذريّته'}</button>`:''}
       ${edit?`<button class="btn dan" id="sDel">حذف</button>`:''}
     </div>
     <div id="delConfirm" hidden></div>`;
@@ -251,6 +274,7 @@ function renderSheet(id){ const p=P(id); if(!p) return;
   $('#sEdit')?.addEventListener('click',()=>openForm({mode:'edit',id}));
   $('#sBranch').onclick=()=>{ S.focus=id; render(); fit(); };
   $('#sRel').onclick=()=>openRel(id);
+  $('#sFold')?.addEventListener('click',()=>{ toggleFold(id); });
   $('#sDel')?.addEventListener('click',()=>{ const d=$('#delConfirm'); d.hidden=false;
     d.innerHTML=`<div class="notes">هتمسح <b>${esc(shortName(p))}</b> من الشجرة، وكل الروابط بتاعته هتتشال. ولاده هيفضلوا موجودين.<div style="display:flex;gap:8px;margin-top:10px"><button class="btn dan full" id="dYes">أيوه، امسح</button><button class="btn" id="dNo">لأ</button></div></div>`;
     $('#dNo').onclick=()=>{d.hidden=true;}; $('#dYes').onclick=()=>deletePerson(id); });
@@ -262,18 +286,18 @@ function writeErr(e){ if(e?.code==='not_allowed'){ S.canWrite=false; render(); t
 function cacheSave(){ if(!S.code) return; ls.set('ft-cache-'+S.code,{meta:S.meta,role:S.role,treeId:S.treeId,viewCode:S.viewCode,editCode:S.editCode,people:[...S.real.values()],at:Date.now()}); }
 async function flush(){ if(!OB) return; const sent=OB.list().length; const ok=await OB.flush((e)=>writeErr(e)); updateNet(); if(ok&&sent){ LIVE?.ping(); } }
 async function commit(list){
-  const now=Date.now(); for(const p of list){ p.updated=now; S.people.set(p.id,p); if(!S.demo) S.real.set(p.id,p); }
+  const now=Date.now(); for(const p of list) undoNote(p.id); for(const p of list){ if(!S.people.has(p.id)&&!undoing) S.fresh.add(p.id); p.updated=now; S.people.set(p.id,p); if(!S.demo) S.real.set(p.id,p); }
   render();
   if(S.demo) return true;
   OB.push({t:'save',people:list.map(p=>({...p}))}); cacheSave(); flush(); return true;
 }
-async function removeDoc(id){ S.people.delete(id); if(S.demo) return; S.real.delete(id); OB.push({t:'del',id}); cacheSave(); flush(); }
+async function removeDoc(id){ undoNote(id); S.people.delete(id); if(S.demo) return; S.real.delete(id); OB.push({t:'del',id}); cacheSave(); flush(); }
 async function deletePerson(id){
   const changed=[]; for(const p of S.people.values()){ if(p.id===id) continue; let c=null;
     if(p.father===id){ c=c||{...p}; c.father=null; } if(p.mother===id){ c=c||{...p}; c.mother=null; }
     if((p.spouses||[]).includes(id)){ c=c||{...p}; c.spouses=p.spouses.filter(s=>s!==id); }
     if(c) changed.push(c); }
-  const name=shortName(P(id)); S.sel=null; closeSheet(); await removeDoc(id); if(changed.length) await commit(changed); else render(); toast('اتمسح '+name); }
+  const name=shortName(P(id)); S.sel=null; closeSheet(); undoBegin('مسح '+name); await removeDoc(id); if(changed.length) await commit(changed); else render(); undoEnd(); toast('اتمسح '+name); }
 
 /* ---------- forms ---------- */
 const dlg=$('#dlg');
@@ -448,9 +472,10 @@ $('#bRel').onclick=()=>openRel();
 
 /* ---------- search ---------- */
 const q=$('#q'),res=$('#results'); let resIdx=0;
-q.addEventListener('input',()=>{ const t=norm(q.value); if(!t){ res.hidden=true; return; }
+q.addEventListener('input',()=>{ const t=norm(q.value); if(!t){ res.hidden=true; G_.garden?.setHits([]); return; }
   const m=[...S.people.values()].filter(p=>norm(fullName(p)).includes(t)).map(p=>({p,r:norm(fullName(p)).startsWith(t)?0:norm(shortName(p)).includes(t)?1:2})).sort((a,b)=>a.r-b.r).map(x=>x.p).slice(0,12); resIdx=0;
   res.innerHTML=m.length?m.map((p,i)=>`<button data-go="${esc(p.id)}" class="${i===0?'on':''}"><span class="pchip ${isF(p)?'f':''}" style="padding:0;border:0;background:none"><i>${ph(p)}</i></span><span>${esc(shortName(p))} <small>${yearsTxt(p)}</small></span></button>`).join(''):'<p class="hint" style="padding:8px">مفيش حد بالاسم ده</p>';
+  if(S.view==='garden') G_.garden?.setHits(m.map(p=>p.id));
   res.hidden=false; res.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>{ res.hidden=true; q.value=''; q.blur(); goTo(b.dataset.go); }); });
 q.addEventListener('keydown',e=>{ const bs=[...res.querySelectorAll('[data-go]')]; if(!bs.length) return;
   if(e.key==='ArrowDown'||e.key==='ArrowUp'){ e.preventDefault(); resIdx=(resIdx+(e.key==='ArrowDown'?1:-1)+bs.length)%bs.length; bs.forEach((b,i)=>b.classList.toggle('on',i===resIdx)); }
@@ -466,11 +491,22 @@ async function offer(filename,blob){
 }
 
 /* ---------- views & colours ---------- */
-const VIEWS=[{id:'classic',l:'كروت'},{id:'tree',l:'شجرة'},{id:'radial',l:'دائرة'},{id:'globe',l:'كورة'}];
+const VIEWS=[{id:'classic',l:'كروت'},{id:'tree',l:'شجرة'},{id:'garden',l:'٣D'},{id:'radial',l:'دائرة'},{id:'globe',l:'كورة'}];
 const CMODES=[{id:'gender',l:'ولد وبنت',d:'أزرق للولاد، وردي للبنات'},{id:'gen',l:'بالجيل',d:'كل جيل له لون، تعرف مين في نفس المستوى'},{id:'branch',l:'بالفرع',d:'كل ابن من ولاد الجد الكبير وذريته لون واحد'}];
-S.view=ls.get('ft-view','classic'); if(!VIEWS.some(v=>v.id===S.view)) S.view='classic';
+if(!ls.get('ft-view-v2',false)){ ls.set('ft-view','garden'); ls.set('ft-view-v2',true); }
+S.view=ls.get('ft-view','garden'); if(!VIEWS.some(v=>v.id===S.view)) S.view='garden';
 S.colorMode=ls.get('ft-color','gender'); if(!CMODES.some(v=>v.id===S.colorMode)) S.colorMode='gender';
-const G_={globe:null};
+const G_={globe:null,garden:null,loading:null};
+function showGarden(L){
+  const go=()=>{ const G=G_.garden; G.setData({forest:L.forest,P,people:[...S.people.values()].map(p=>p.id+(p.deceased?'†':'')).join(','),night:isNight()}); G.paused=!!S.sel; G.setSelected(S.sel); G.start(); };
+  if(G_.garden) return go();
+  if(G_.loading) return;
+  G_.loading=import('./garden3d.js').then(({Garden})=>{
+    try{ G_.garden=new Garden($('#g3'),$('#tags3'),{onPick:id=>{ if(id) selectPerson(id); else if(S.sel) closeSheet(); },img:imgSrc,nameOf:shortName,yearsOf:yearsTxt}); }
+    catch(e){ console.warn(e); toast('الـ ٣D مش شغال على الجهاز ده'); S.view='tree'; ls.set('ft-view','tree'); render(); return; }
+    if(S.view==='garden') render();
+  }).catch(()=>{ toast('محتاج نت أول مرة عشان يحمّل الـ ٣D'); S.view='tree'; render(); }).finally(()=>{ G_.loading=null; });
+}
 function ensureGlobe(){ if(!G_.globe){ G_.globe=new Globe($('#globe'),{onPick:id=>{ if(id) selectPerson(id); else if(S.sel) closeSheet(); }}); addEventListener('resize',()=>{ if(S.view==='globe') G_.globe.resize(); }); } G_.globe.resize(); return G_.globe; }
 function globeTheme(){ const cs=getComputedStyle(document.documentElement), v=k=>cs.getPropertyValue(k).trim();
   return {ring:v('--border'),line:v('--line'),accent:v('--accent'),ink:v('--ink'),labelBg:v('--surface')}; }
@@ -480,11 +516,21 @@ function renderViewbar(L){
   const lg=$('#legend'); const items=S.colorMode==='gender'||!has?[]:legendFor(S.forest,S.colorMode,P);
   lg.hidden=!items.length; lg.innerHTML=items.slice(0,10).map(i=>`<span><i style="background:${i.color}"></i>${esc(i.label)}</span>`).join('');
   $('#gHint').hidden=S.view!=='globe'||!has;
+  $('#flyers').classList.toggle('off',S.view==='garden'||S.view==='globe'||!has);
 }
-$('#viewbar').querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>{ if(S.view===b.dataset.v) return; S.view=b.dataset.v; ls.set('ft-view',S.view); didFit=false; render(); if(S.view!=='globe'){ didFit=true; fit(false); } });
+$('#viewbar').querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>{ if(S.view===b.dataset.v) return; S.view=b.dataset.v; ls.set('ft-view',S.view); didFit=false; render(); if(S.view!=='globe'&&S.view!=='garden'){ didFit=true; fit(false); } });
 $('#bColor').onclick=()=>{
-  openDlg(`<div class="dlg-h"><h3>تلوين الشجرة</h3>${xBtn}</div><div class="dlg-b"><div class="choose">${CMODES.map(m=>`<button data-m="${m.id}" class="${S.colorMode===m.id?'on':''}"><span class="ic sw">${m.id==='gender'?'<i style="background:var(--male)"></i><i style="background:var(--female)"></i>':m.id==='gen'?'<i style="background:#2E7D6B"></i><i style="background:#B5762A"></i><i style="background:#8E4C8A"></i>':'<i style="background:#3D6FA8"></i><i style="background:#B0473D"></i><i style="background:#5B7F2E"></i>'}</span><span><b>${m.l}</b>${m.d}</span></button>`).join('')}</div></div>`);
+  const gens=S.lay?.gens||0;
+  openDlg(`<div class="dlg-h"><h3>شكل الشجرة</h3>${xBtn}</div><div class="dlg-b">
+    <p class="sec-t">التلوين</p><div class="choose">${CMODES.map(m=>`<button data-m="${m.id}" class="${S.colorMode===m.id?'on':''}"><span class="ic sw">${m.id==='gender'?'<i style="background:var(--male)"></i><i style="background:var(--female)"></i>':m.id==='gen'?'<i style="background:#2E7D6B"></i><i style="background:#B5762A"></i><i style="background:#8E4C8A"></i>':'<i style="background:#3D6FA8"></i><i style="background:#B0473D"></i><i style="background:#5B7F2E"></i>'}</span><span><b>${m.l}</b>${m.d}</span></button>`).join('')}</div>
+    <p class="sec-t" style="margin-top:6px">العيلة الكبيرة</p>
+    <label class="check"><input type="checkbox" id="oCompact" ${S.compact?'checked':''}> كروت صغيرة (الصورة والاسم الأول بس) عشان الشجرة تبان كلها</label>
+    <div class="fld"><span class="lbl">اطوي الفروع</span><div class="seg" id="oFold">${[3,4,5].filter(g=>g<gens).map(g=>`<button type="button" data-g="${g}">لحد الجيل ${AR(g)}</button>`).join('')}<button type="button" data-g="0">افرد الكل</button></div>
+    <span class="hint">أو دوس على علامة <b>−</b> اللي على أي كارت عشان تطوي فرعه لوحده.</span></div>
+  </div>`);
   $('#dlgIn').querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{ S.colorMode=b.dataset.m; ls.set('ft-color',S.colorMode); dlg.close(); render(); });
+  $('#oCompact').onchange=e=>{ S.compact=e.target.checked; ls.set('ft-compact',S.compact); if(S.view!=='classic'&&S.compact){ S.view='classic'; ls.set('ft-view','classic'); } render(); fit(); };
+  $('#oFold').querySelectorAll('[data-g]').forEach(b=>b.onclick=()=>{ dlg.close(); const g=+b.dataset.g; if(g) foldFrom(g); else unfoldAll(); });
 };
 
 /* ---------- poster export ---------- */
@@ -666,8 +712,9 @@ function showLanding(){
 
 /* ---------- open a tree ---------- */
 let refetchT=null, fetching=false;
+function loadFolds(){ S.folds=new Set(S.treeId?ls.get('ft-fold-'+S.treeId,[]):[]); }
 function applyServer(t){
-  S.treeId=t.id; S.role=t.role; S.viewCode=t.view_code; S.editCode=t.edit_code||null; S.canWrite=t.role==='edit';
+  if(S.treeId!==t.id){ S.treeId=t.id; loadFolds(); } S.role=t.role; S.viewCode=t.view_code; S.editCode=t.edit_code||null; S.canWrite=t.role==='edit';
   S.meta={name:t.name||''};
   const m=new Map((t.people||[]).map(p=>[p.id,p])); OB.overlay(m,S.meta); S.real=m;
   if(!S.demo) S.people=S.real;
@@ -679,11 +726,12 @@ async function refetch(){ if(!S.code||fetching) return; fetching=true; const cod
   }catch(e){ if(e.code!=='offline') console.warn(e); } finally{ fetching=false; updateNet(); } }
 const nudge=()=>{ clearTimeout(refetchT); refetchT=setTimeout(refetch,400); };
 async function openTree(code,fresh=false){
+  if(typeof UNDO!=='undefined'){ UNDO.length=0; }
   $('#landing').hidden=true; $('#app').hidden=false;
   LIVE?.close(); S.code=code; S.demo=false; S.sel=null; S.focus=null; S.hl=new Set(); OB=outbox(code); didFit=false;
   ls.set('ft-last',code); history.replaceState(null,'',`/?t=${code}`);
   const c=ls.get('ft-cache-'+code,null);
-  if(c){ S.treeId=c.treeId; S.role=c.role; S.viewCode=c.viewCode; S.editCode=c.editCode; S.canWrite=c.role==='edit'; S.meta=c.meta||{name:''};
+  if(c){ S.treeId=c.treeId; loadFolds(); S.role=c.role; S.viewCode=c.viewCode; S.editCode=c.editCode; S.canWrite=c.role==='edit'; S.meta=c.meta||{name:''};
     const m=new Map((c.people||[]).map(p=>[p.id,p])); OB.overlay(m,S.meta); S.real=S.people=m; S.mode='ready'; }
   else { S.real=S.people=new Map(); S.mode='loading'; S.canWrite=false; }
   render(); if(S.people.size){ didFit=true; fit(false); }
@@ -826,6 +874,37 @@ function openTypeFamily(anchorId){
   };
 }
 
+
+/* ---------- big trees: fold branches, compact cards ---------- */
+function saveFolds(){ if(S.treeId) ls.set('ft-fold-'+S.treeId,[...S.folds]); }
+function toggleFold(id){ if(S.folds.has(id)) S.folds.delete(id); else S.folds.add(id); saveFolds(); render(); const c=S.lay?.pos?.get(id); if(c&&S.view!=='garden'&&S.view!=='globe') centerOn(id); }
+function foldFrom(depth){ S.folds=new Set(); const L=layout(); (function w(n){ if(n.ref) return; if(n.depth>=depth-1&&n.kids) S.folds.add(n.id); n.children.forEach(w); })({ref:false,children:L.forest,id:null,depth:-9}); S.folds.delete(null); saveFolds(); render(); fit(); }
+function unfoldAll(){ S.folds=new Set(); saveFolds(); render(); fit(); }
+S.compact=!!ls.get('ft-compact',false);
+
+/* ---------- undo: every change remembers what it replaced ---------- */
+const UNDO=[]; let undoGroup=null, undoing=false;
+function undoBegin(label){ if(!undoing) undoGroup={label,before:new Map()}; }
+function undoEnd(){ if(undoGroup&&undoGroup.before.size){ UNDO.push(undoGroup); if(UNDO.length>40) UNDO.shift(); } undoGroup=null; updUndo(); }
+function undoNote(id){ if(undoing) return; const auto=!undoGroup; if(auto) undoBegin(); if(!undoGroup.before.has(id)){ const old=S.people.get(id); undoGroup.before.set(id,old?JSON.parse(JSON.stringify(old)):null); } if(auto) queueMicrotask(undoEnd); }
+function updUndo(){ const b=$('#bUndo'); if(b) b.hidden=!(S.canWrite||S.demo)||!UNDO.length; }
+async function undoLast(){
+  const g=UNDO.pop(); updUndo(); if(!g) return;
+  undoing=true;
+  try{
+    const back=[]; for(const [id,old] of g.before){ if(old) back.push(old); else if(S.people.has(id)) await removeDoc(id); }
+    if(back.length) await commit(back.map(p=>({...p}))); else render();
+  } finally{ undoing=false; }
+  toast(g.label?('اترجع: '+g.label):'اترجع آخر تعديل');
+}
+$('#bUndo').onclick=undoLast;
+
+/* ---------- the sky ---------- */
+const skySvg=$('#sky');
+const redrawSky=()=>drawSky(skySvg);
+new ResizeObserver(redrawSky).observe($('#vp'));
+startFlyers($('#flyers'),()=>!$('#app').hidden&&S.view!=='garden'&&S.view!=='globe'&&S.people.size>0);
+
 /* ---------- boot ---------- */
 const setHdr=()=>{ const h=document.querySelector('.top'); if(h&&h.offsetHeight) document.documentElement.style.setProperty('--hdr',h.getBoundingClientRect().bottom+'px'); };
 addEventListener('resize',setHdr); new ResizeObserver(setHdr).observe(document.querySelector('.top'));
@@ -842,9 +921,9 @@ apply();
 /* ---------- light / dark with a sunrise-sunset reveal ---------- */
 const mqDark=matchMedia('(prefers-color-scheme: dark)');
 const effTheme=()=>document.documentElement.dataset.theme||(mqDark.matches?'dark':'light');
-function setThemeColor(){ const m=document.querySelector('meta[name="theme-color"]'); if(m) m.content=effTheme()==='dark'?'#0E1412':'#1F3A31'; }
+function setThemeColor(){ const m=document.querySelector('meta[name="theme-color"]'); if(m) m.content=effTheme()==='dark'?'#030712':'#2F5F94'; }
 { const t=ls.get('ft-theme',null); if(t==='dark'||t==='light') document.documentElement.dataset.theme=t; setThemeColor(); }
-function applyTheme(t){ document.documentElement.dataset.theme=t; ls.set('ft-theme',t); setThemeColor(); if(S.view==='globe'&&G_.globe){ G_.globe.theme=globeTheme(); G_.globe.draw(); } }
+function applyTheme(t){ document.documentElement.dataset.theme=t; ls.set('ft-theme',t); setThemeColor(); redrawSky(); if(S.view==='globe'&&G_.globe){ G_.globe.theme=globeTheme(); G_.globe.draw(); } if(S.view==='garden') render(); }
 $('#bTheme').onclick=e=>{
   const next=effTheme()==='dark'?'light':'dark'; const btn=e.currentTarget.getBoundingClientRect();
   const x=btn.left+btn.width/2, y=btn.top+btn.height/2, R=Math.hypot(Math.max(x,innerWidth-x),Math.max(y,innerHeight-y));
@@ -857,7 +936,7 @@ $('#bTheme').onclick=e=>{
     document.documentElement.animate({filter:[next==='dark'?'brightness(1)':'brightness(.85)',next==='dark'?'brightness(.75)':'brightness(1)']},{duration:700,easing:'ease-out',pseudoElement:'::view-transition-old(root)'});
   }).catch(()=>{});
 };
-mqDark.addEventListener('change',()=>{ setThemeColor(); if(S.view==='globe'&&G_.globe){ G_.globe.theme=globeTheme(); G_.globe.draw(); } });
+mqDark.addEventListener('change',()=>{ setThemeColor(); redrawSky(); if(S.view==='garden') render(); if(S.view==='globe'&&G_.globe){ G_.globe.theme=globeTheme(); G_.globe.draw(); } });
 
 /* ---------- install the app ---------- */
 const UA=navigator.userAgent;
