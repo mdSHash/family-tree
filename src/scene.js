@@ -139,7 +139,7 @@ export function layoutRadial(forest, P, colors, big = false) {
 export function classicScene(L, colors, big = false) {
   const cw = L.dims?.CW || 148, ch = L.dims?.CH || 178;
   const nodes = L.cards.map(c => ({ id: c.id, x: c.x + cw / 2, y: c.y + ch / 2, w: cw, h: ch, kind: c.kind, depth: c.depth, color: colors.get(c.id) }));
-  const links = L.links.map(l => l.t === 'm' ? { t: 'm', d: [['M', l.x1, l.y], ['L', l.x2, l.y]] } : { t: 'c', w: 2, d: [['M', l.ax, l.ay], ['L', l.ax, l.by], ['L', l.cx, l.by], ['L', l.cx, l.cy]] });
+  const links = L.links.map(l => l.t === 'm' ? { t: 'm', d: [['M', l.x1, l.y], ['L', l.x2, l.y]] } : l.t === 's' ? { t: 'c', w: 2, d: [['M', l.ax, l.ay], ['L', l.ax, l.by], ['L', l.sx, l.by], ['L', l.sx, l.sy], ['L', l.ex, l.sy]] } : { t: 'c', w: 2, d: [['M', l.ax, l.ay], ['L', l.ax, l.by], ['L', l.cx, l.by], ['L', l.cx, l.cy]] });
   return finalize({ style: 'classic', nodes, links, W: L.W, H: L.H, lab: labelSpec(big) });
 }
 

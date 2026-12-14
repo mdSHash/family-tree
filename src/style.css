@@ -430,3 +430,80 @@ html.theme-anim *{transition:background-color .45s ease,border-color .45s ease,c
 .tag3.sel{border:3px solid var(--accent)} .tag3.hit{border:2.5px dashed var(--accent)}
 .vseg button{padding:0 9px}
 @media (max-width:520px){.vseg button{padding:0 7px;font-size:12.5px}}
+
+/* =====================================================================
+   One bottom dock instead of three floating groups, so the controls take
+   a single slim row and the tree is framed above it.
+   ===================================================================== */
+.dock{position:absolute;bottom:calc(14px + env(safe-area-inset-bottom,0px));right:calc(12px + env(safe-area-inset-right,0px));display:flex;gap:6px;align-items:center;z-index:5}
+.dock .ibtn{box-shadow:var(--shadow);width:40px;height:40px;flex:none}
+.dock .dk-fold{width:auto;padding:0 11px 0 9px;gap:6px;display:inline-flex;align-items:center;font-size:13px;font-weight:600;position:relative}
+.dock .dk-fold svg{width:18px;height:18px}
+.dock .dk-fold[aria-expanded="true"]{background:var(--brand);color:var(--brand-ink);border-color:var(--brand)}
+.dock .dk-fold .dot{position:absolute;top:-3px;left:-3px;width:11px;height:11px;border-radius:50%;background:var(--accent);border:2px solid var(--surface)}
+.dock .zpm{display:none;gap:6px}
+@media (pointer:fine) and (min-width:700px){.dock .zpm{display:flex}}
+.vseg button{height:34px}
+.fab{bottom:calc(14px + env(safe-area-inset-bottom,0px));height:48px;border-radius:16px}
+@media (max-width:520px){.fab{width:48px}}
+@media (max-width:430px){.dock .dk-fold span{display:none}.dock .dk-fold{width:40px;padding:0;justify-content:center}.vseg button{padding:0 6.5px}}
+@media (max-width:370px){.vseg button{padding:0 5px;font-size:12px}.dock{gap:4px}.dock .ibtn{width:36px;height:36px}}
+.legend{bottom:calc(68px + env(safe-area-inset-bottom,0px))}
+@media (max-width:520px){.legend{bottom:calc(68px + env(safe-area-inset-bottom,0px))}}
+
+/* generations panel */
+.foldbar{position:absolute;bottom:calc(66px + env(safe-area-inset-bottom,0px));right:calc(12px + env(safe-area-inset-right,0px));z-index:7;width:min(330px,calc(100% - 24px));background:var(--surface);color:var(--ink);border:1px solid var(--border);border-radius:20px;box-shadow:0 10px 30px rgba(0,0,0,.22);padding:12px;animation:fbIn .22s cubic-bezier(.2,.9,.3,1.1)}
+@keyframes fbIn{from{opacity:0;transform:translateY(10px) scale(.97)}}
+.fb-top{display:flex;align-items:center;gap:10px}
+.fb-top .ibtn{width:52px;height:52px;border-radius:16px;background:var(--surface-2)}
+.fb-top .ibtn svg{width:24px;height:24px}
+.fb-top .ibtn:disabled{opacity:.35;cursor:default}
+.fb-t{flex:1;text-align:center;line-height:1.25}
+.fb-t b{display:block;font-size:26px;font-weight:700;color:var(--ink)}
+.fb-t span{font-size:12.5px;color:var(--muted)}
+.fb-row{display:flex;gap:8px;margin-top:10px}
+.fb-row button{flex:1;height:42px;border-radius:13px;border:1px solid var(--border);background:var(--surface-2);font-weight:600;font-size:13.5px}
+.fb-row button.on{background:var(--brand);color:var(--brand-ink);border-color:var(--brand)}
+.fb-h{margin:10px 2px 4px;font-size:12px;color:var(--muted);line-height:1.6}
+.fb-link{display:block;width:100%;margin-top:4px;border:0;background:none;color:var(--accent);font-weight:600;font-size:12.5px;text-align:right;padding:6px 2px}
+
+/* overview: big readable labels for each branch when the whole family is on screen */
+.olab{position:absolute;inset:0;pointer-events:none;z-index:2;overflow:hidden}
+.olab .ob{position:absolute;left:0;top:0;pointer-events:auto;display:flex;align-items:center;gap:7px;padding:5px 12px 5px 7px;border-radius:999px;border:0;background:var(--surface);color:var(--ink);box-shadow:0 3px 12px rgba(0,0,0,.22);white-space:nowrap;opacity:0;transition:opacity .25s;font-family:var(--f-body);cursor:pointer}
+.olab .ob i{width:22px;height:22px;border-radius:50%;flex:none;background:var(--c);display:grid;place-items:center;color:#fff;font-style:normal;font-size:11px;font-weight:700}
+.olab .ob b{font-size:13.5px;font-weight:600}
+.olab .ob small{font-size:11.5px;color:var(--muted)}
+.olab .ob.lv0 b{font-size:15px}
+.olab.on .ob{opacity:1}
+.olab .ob.hid,.olab:not(.on) .ob{opacity:0;pointer-events:none}
+
+/* hints say their piece and get out of the way */
+.ghint{top:12px;animation:hintOut 7s ease forwards}
+@keyframes hintOut{0%,75%{opacity:1}100%{opacity:0;visibility:hidden}}
+
+/* =====================================================================
+   Night: moonlit, not black. Foliage, bark and the field are lifted so the
+   tree reads clearly, and labels get a crisper edge.
+   ===================================================================== */
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --fol1:#2C4A35; --fol2:#3D6244; --fol3:#5E8A5C; --sage:#7E8C77;
+  --bark:#7A6352; --barkdk:#3E3027; --barkhi:#A88E78;
+  --treeline:#16251C; --fieldfar:#22361F; --fieldnear:#1A2C16; --grass1:#2A4224; --grass2:#35512C; --grass3:#16260F;
+  --muted:#A9B8AF; --border:#3A4A44; --line:#6F8A7D;}}
+:root[data-theme="dark"]{
+  --fol1:#2C4A35; --fol2:#3D6244; --fol3:#5E8A5C; --sage:#7E8C77;
+  --bark:#7A6352; --barkdk:#3E3027; --barkhi:#A88E78;
+  --treeline:#16251C; --fieldfar:#22361F; --fieldnear:#1A2C16; --grass1:#2A4224; --grass2:#35512C; --grass3:#16260F;
+  --muted:#A9B8AF; --border:#3A4A44; --line:#6F8A7D;}
+:root[data-theme="dark"] .tag3{background:color-mix(in srgb,var(--surface) 96%,transparent);border-color:#4F625A;box-shadow:0 4px 16px rgba(0,0,0,.55)}
+:root[data-theme="dark"] .painted .pc{stroke:#4F625A;filter:drop-shadow(0 3px 8px rgba(0,0,0,.5))}
+:root[data-theme="dark"] .card{border-color:#3F5049}
+:root[data-theme="dark"] .olab .ob{box-shadow:0 3px 14px rgba(0,0,0,.6);outline:1px solid #4F625A}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]) .tag3{background:color-mix(in srgb,var(--surface) 96%,transparent);border-color:#4F625A;box-shadow:0 4px 16px rgba(0,0,0,.55)}
+  :root:not([data-theme="light"]) .painted .pc{stroke:#4F625A;filter:drop-shadow(0 3px 8px rgba(0,0,0,.5))}
+  :root:not([data-theme="light"]) .card{border-color:#3F5049}
+  :root:not([data-theme="light"]) .olab .ob{box-shadow:0 3px 14px rgba(0,0,0,.6);outline:1px solid #4F625A}}
+.olab .ob i{overflow:hidden;background:var(--surface-2);box-shadow:0 0 0 2px var(--c)}
+.olab .ob i img{width:100%;height:100%;object-fit:cover;display:block}
+.olab .ob i:not(:has(img)){background:var(--c);color:#fff;font-size:14px}

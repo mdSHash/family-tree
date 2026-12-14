@@ -79,10 +79,27 @@ function pickRoots(){
 let D={CW,CH,SG,HG,VG,TG};
 const MINI={CW:96,CH:120,SG:10,HG:12,VG:56,TG:80};
 function unitW(n){ return n.ref?D.CW:(1+n.spouses.length)*D.CW+n.spouses.length*D.SG; }
+// Brothers and sisters who have no children of their own are stacked in a column (up to 4 per column)
+// under their parent instead of one long row, so a big family stays close to the shape of a phone screen.
+// Their brothers and sisters who do have children keep their own branch next to the stack.
+const IND=26, STK=4;
+const leafy=c=>c.ref||!c.children.length;
+function groupKids(n){ const ch=n.children, lv=ch.filter(leafy); if(lv.length<2||(lv.length===2&&lv.length===ch.length)) return ch.map(c=>({c}));
+  const cols=Math.ceil(lv.length/STK), rows=Math.ceil(lv.length/cols), out=[]; let put=false;
+  for(const c of ch){ if(!leafy(c)) out.push({c}); else if(!put){ out.push({stack:lv,cols,rows}); put=true; } } return out; }
 function measure(n){ const uw=unitW(n); if(n.ref||!n.children.length){ n.w=uw; return uw; }
-  n.cw=n.children.reduce((s,c)=>s+measure(c),0)+D.HG*(n.children.length-1); n.w=Math.max(uw,n.cw); return n.w; }
+  n.items=groupKids(n);
+  for(const it of n.items){ if(it.c){ it.w=measure(it.c); continue; } it.stack.forEach(measure); it.colW=[];
+    for(let j=0;j<it.cols;j++) it.colW.push(Math.max(...it.stack.slice(j*it.rows,(j+1)*it.rows).map(c=>c.w)));
+    it.w=it.colW.reduce((a,w)=>a+IND+w,0)+D.HG*(it.cols-1); }
+  n.cw=n.items.reduce((s,it)=>s+it.w,0)+D.HG*(n.items.length-1); n.w=Math.max(uw,n.cw); return n.w; }
 function place(n,x,y){ n.y=y; n.ux=x+(n.w-unitW(n))/2;
-  if(!n.ref&&n.children.length){ let cx=x+(n.w-n.cw)/2; for(const c of n.children){ place(c,cx,y+D.CH+D.VG); cx+=c.w+D.HG; } } }
+  if(n.ref||!n.children.length) return;
+  let cx=x+(n.w-n.cw)/2; const cy=y+D.CH+D.VG;
+  for(const it of n.items){
+    if(it.c){ it.c.spine=null; place(it.c,cx,cy); cx+=it.w+D.HG; continue; }
+    let sx=cx; for(let j=0;j<it.cols;j++){ const x0=sx+IND; it.stack.slice(j*it.rows,(j+1)*it.rows).forEach((c,i)=>{ place(c,x0,cy+i*(D.CH+D.SG+6)); c.spine=x0-IND/2; }); sx+=IND+it.colW[j]+D.HG; }
+    cx+=it.w+D.HG; } }
 function layout(dims,rootId){
   index(); D=dims||{CW,CH,SG,HG,VG,TG}; const {CW:cW,CH:cH,SG:sG,VG:vG,TG:tG}=D;
   const placed=new Set(),shown=new Set();
@@ -109,11 +126,12 @@ function layout(dims,rootId){
       links.push({t:'m',x1:n.ux+i*(cW+sG)+cW,x2:sx,y:n.y+cH*.42,a:n.id,b:s.id}); });
     for(const c of n.children){ const kp=P(c.id); const o=kp.father===n.id?kp.mother:kp.father; const i=n.spouses.findIndex(s=>s.id===o);
       const ax=i<0?n.ux+cW/2:n.ux+(i+1)*(cW+sG)-sG/2, ay=i<0?n.y+cH:n.y+cH*.42;
-      links.push({t:'c',ax,ay,by:n.y+cH+vG/2,cx:c.ux+cW/2,cy:c.y,a:n.id,b:c.id,o}); collect(c); }
+      if(c.spine!=null) links.push({t:'s',ax,ay,by:n.y+cH+vG/2,sx:c.spine,sy:c.y+cH/2,ex:c.ux,a:n.id,b:c.id,o});
+      else links.push({t:'c',ax,ay,by:n.y+cH+vG/2,cx:c.ux+cW/2,cy:c.y,a:n.id,b:c.id,o}); collect(c); }
   }
   forest.forEach(collect);
   cards.forEach(c=>c.x=W-c.x-cW);
-  links.forEach(l=>{ if(l.t==='m'){ const a=W-l.x1,b=W-l.x2; l.x1=Math.min(a,b); l.x2=Math.max(a,b); } else { l.ax=W-l.ax; l.cx=W-l.cx; } });
+  links.forEach(l=>{ if(l.t==='m'){ const a=W-l.x1,b=W-l.x2; l.x1=Math.min(a,b); l.x2=Math.max(a,b); } else if(l.t==='s'){ l.ax=W-l.ax; l.sx=W-l.sx; l.ex=W-l.ex; } else { l.ax=W-l.ax; l.cx=W-l.cx; } });
   const pos=new Map(); for(const c of cards){ if(c.kind==='p') pos.set(c.id,c); } for(const c of cards){ if(c.kind==='sp'&&!pos.has(c.id)) pos.set(c.id,c); }
   const out={cards,links,W,H:maxY,pos,gens:cards.length?maxD+1:0,forest,dims:D}; D={CW,CH,SG,HG,VG,TG}; return out;
 }
@@ -148,7 +166,7 @@ function render(){
     S.lay={...L,classic:L};
     stage.style.width=L.W+'px'; stage.style.height=L.H+'px'; sv.setAttribute('width',L.W); sv.setAttribute('height',L.H);
     sv.innerHTML=L.links.map(l=>{ const on=hl.size&&hl.has(l.a)&&hl.has(l.b);
-      return l.t==='m'?`<path class="lk m${on?' hl':''}" d="M${l.x1} ${l.y}H${l.x2}"/>`:`<path class="lk${on?' hl':''}" d="M${l.ax} ${l.ay}V${l.by}H${l.cx}V${l.cy}"/>`; }).join('');
+      return l.t==='m'?`<path class="lk m${on?' hl':''}" d="M${l.x1} ${l.y}H${l.x2}"/>`:l.t==='s'?`<path class="lk${on?' hl':''}" d="M${l.ax} ${l.ay}V${l.by}H${l.sx}V${l.sy}H${l.ex}"/>`:`<path class="lk${on?' hl':''}" d="M${l.ax} ${l.ay}V${l.by}H${l.cx}V${l.cy}"/>`; }).join('');
     const tint=S.colorMode!=='gender'; const kidCount=new Map(); for(const c of L.cards) if(c.kind==='p') kidCount.set(c.id,c);
     const foldInfo=new Map(); (function w(n){ if(n.ref) return; foldInfo.set(n.id,n); n.children.forEach(w); })({ref:false,children:L.forest,id:null});
     $('#cards').innerHTML=L.cards.map(c=>{ const p=P(c.id); if(!p) return '';
@@ -161,7 +179,7 @@ function render(){
   if(G_.garden&&view!=='garden') G_.garden.stop();
   $('#g3Hint').hidden=view!=='garden'||!S.people.size;
   if(G_.globe&&view!=='globe') G_.globe.stop();
-  renderViewbar(L); updUndo();
+  renderViewbar(L); updUndo(); renderFoldBar(); buildOverview();
   // stats
   const all=[...S.people.values()];
   $('#stats').innerHTML=all.length?`<span><b>${AR(all.length)}</b> فرد</span><span><b>${AR(L.gens)}</b> ${L.gens===1?'جيل':'أجيال'}</span><span><b>${AR(all.filter(p=>!p.deceased).length)}</b> عايشين</span>`:'';
@@ -190,20 +208,27 @@ function renderEmpty(n){ const e=$('#empty');
 
 /* ---------- pan & zoom ---------- */
 const view={x:20,y:20,k:1}; let didFit=false;
-function apply(){ stage.style.transform=`translate(${view.x}px,${view.y}px) scale(${view.k})`; }
+function apply(){ stage.style.transform=`translate(${view.x}px,${view.y}px) scale(${view.k})`; placeOverview(); }
+// the part of the screen the tree can use: below any banner on top, above the dock and panels at the bottom
+function insets(){ const r=vp.getBoundingClientRect(); const I={top:12,bottom:12,left:12,right:12,W:r.width,H:r.height};
+  for(const sel of ['#viewbar','#fab','#legend','#foldBar']){ const e=$(sel); if(!e||e.hidden) continue; const d=e.getBoundingClientRect(); if(d.height&&d.top<r.bottom) I.bottom=Math.max(I.bottom,r.bottom-d.top+10); }
+  for(const sel of ['#demoBar','#branchBar','#instBar']){ const e=$(sel); if(!e||e.hidden) continue; const d=e.getBoundingClientRect(); if(d.height) I.top=Math.max(I.top,d.bottom-r.top+10); }
+  if(innerWidth>=900&&$('#sheet').classList.contains('open')) I.left=Math.max(I.left,392);
+  return I; }
+function fitBox(b,anim=true,maxK=1){ const I=insets(); const aw=Math.max(80,I.W-I.left-I.right-16), ah=Math.max(80,I.H-I.top-I.bottom-16);
+  const k=clampK(Math.min(aw/b.w,ah/b.h,maxK)); if(anim) animate(); view.k=k; view.x=I.left+8+(aw-b.w*k)/2-b.x*k; view.y=I.top+8+(ah-b.h*k)/2-b.y*k; apply(); }
 const clampK=k=>Math.min(2.2,Math.max(0.02,k));
 function zoomAt(f,cx,cy){ const r=vp.getBoundingClientRect(); cx??=r.width/2; cy??=r.height/2; const k=clampK(view.k*f); const wx=(cx-view.x)/view.k,wy=(cy-view.y)/view.k; view.k=k; view.x=cx-wx*k; view.y=cy-wy*k; apply(); }
 function animate(){ stage.classList.add('anim'); clearTimeout(animate.t); animate.t=setTimeout(()=>stage.classList.remove('anim'),520); }
-function fit(anim=true){ if(S.view==='globe'){ G_.globe?.fit(); return; } if(S.view==='garden'){ G_.garden?.fitView(); return; } const L=S.lay; if(!L||!L.cards.length) return; const r=vp.getBoundingClientRect(); const pad=40;
-  const k=clampK(Math.min((r.width-pad*2)/L.W,(r.height-pad*2-60)/L.H,1));
-  if(anim) animate(); view.k=k; view.x=(r.width-L.W*k)/2; view.y=Math.max(pad+30,(r.height-L.H*k)/2); apply(); }
+function fit(anim=true){ if(S.view==='globe'){ G_.globe?.fit(); return; } if(S.view==='garden'){ G_.garden?.fitView(); return; } const L=S.lay; if(!L||!L.cards.length) return;
+  fitBox({x:0,y:0,w:L.W,h:L.H},anim); }
 function centerOn(id){ if(S.view==='globe'){ G_.globe?.setSelected(id); return; } if(S.view==='garden'){ G_.garden?.setSelected(id); return; } const c=S.lay?.pos.get(id); if(!c) return; const cw=c.w||S.lay?.dims?.CW||CW, chh=c.h||S.lay?.dims?.CH||CH; const r=vp.getBoundingClientRect(); const k=Math.max(view.k,0.85);
-  const sheetOpen=$('#sheet').classList.contains('open'); const wide=innerWidth>=900;
-  const cx=wide&&sheetOpen?(r.width+380)/2:r.width/2; const cy=!wide&&sheetOpen?r.height*0.28:r.height/2;
+  const sheetOpen=$('#sheet').classList.contains('open'); const wide=innerWidth>=900; const I=insets();
+  const cx=I.left+(r.width-I.left-I.right)/2; const cy=!wide&&sheetOpen?r.height*0.28:I.top+(r.height-I.top-I.bottom)/2;
   animate(); view.k=k; view.x=cx-(c.x+cw/2)*k; view.y=cy-(c.y+chh/2)*k; apply();
   setTimeout(()=>{ const el=stage.querySelector(`.card[data-id="${CSS.escape(id)}"][data-k="${c.kind}"]`)||stage.querySelector(`.nd[data-id="${CSS.escape(id)}"],.pill[data-id="${CSS.escape(id)}"]`); if(el){ el.classList.remove('pulse'); void el.offsetWidth; el.classList.add('pulse'); } },420); }
 const ptrs=new Map(); let downT=null,moved=false,last=null,pinch=null;
-vp.addEventListener('pointerdown',e=>{ if(S.view==='globe'||S.view==='garden'||e.target.closest('.zoom,.fab,.banner,.branchbar,.empty button,.viewbar,.legend')) return;
+vp.addEventListener('pointerdown',e=>{ if(S.view==='globe'||S.view==='garden'||e.target.closest('.zoom,.fab,.banner,.branchbar,.empty button,.viewbar,.dock,.foldbar,.legend,.olab .ob,.instbar')) return;
   vp.setPointerCapture(e.pointerId); ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
   if(ptrs.size===1){ downT=e.target; moved=false; last={x:e.clientX,y:e.clientY,ox:e.clientX,oy:e.clientY}; vp.classList.add('drag'); }
   if(ptrs.size===2){ const [a,b]=[...ptrs.values()]; const r=vp.getBoundingClientRect(); pinch={d:Math.hypot(a.x-b.x,a.y-b.y),mx:(a.x+b.x)/2-r.left,my:(a.y+b.y)/2-r.top,k:view.k,x:view.x,y:view.y}; moved=true; } });
@@ -498,7 +523,7 @@ S.view=ls.get('ft-view','garden'); if(!VIEWS.some(v=>v.id===S.view)) S.view='gar
 S.colorMode=ls.get('ft-color','gender'); if(!CMODES.some(v=>v.id===S.colorMode)) S.colorMode='gender';
 const G_={globe:null,garden:null,loading:null};
 function showGarden(L){
-  const go=()=>{ const G=G_.garden; G.setData({forest:L.forest,P,people:[...S.people.values()].map(p=>p.id+(p.deceased?'†':'')).join(','),night:isNight()}); G.paused=!!S.sel; G.setSelected(S.sel); G.start(); };
+  const go=()=>{ const G=G_.garden; const I=insets(); G.padTop=I.top; G.padBottom=I.bottom; G.setData({forest:L.forest,P,people:[...S.people.values()].map(p=>p.id+(p.deceased?'†':'')).join(','),night:isNight()}); G.paused=!!S.sel; G.setSelected(S.sel); G.start(); };
   if(G_.garden) return go();
   if(G_.loading) return;
   G_.loading=import('./garden3d.js').then(({Garden})=>{
@@ -519,18 +544,14 @@ function renderViewbar(L){
   $('#flyers').classList.toggle('off',S.view==='garden'||S.view==='globe'||!has);
 }
 $('#viewbar').querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>{ if(S.view===b.dataset.v) return; S.view=b.dataset.v; ls.set('ft-view',S.view); didFit=false; render(); if(S.view!=='globe'&&S.view!=='garden'){ didFit=true; fit(false); } });
-$('#bColor').onclick=()=>{
-  const gens=S.lay?.gens||0;
+$('#bColor').onclick=()=>{ showFoldBar(false);
   openDlg(`<div class="dlg-h"><h3>شكل الشجرة</h3>${xBtn}</div><div class="dlg-b">
     <p class="sec-t">التلوين</p><div class="choose">${CMODES.map(m=>`<button data-m="${m.id}" class="${S.colorMode===m.id?'on':''}"><span class="ic sw">${m.id==='gender'?'<i style="background:var(--male)"></i><i style="background:var(--female)"></i>':m.id==='gen'?'<i style="background:#2E7D6B"></i><i style="background:#B5762A"></i><i style="background:#8E4C8A"></i>':'<i style="background:#3D6FA8"></i><i style="background:#B0473D"></i><i style="background:#5B7F2E"></i>'}</span><span><b>${m.l}</b>${m.d}</span></button>`).join('')}</div>
     <p class="sec-t" style="margin-top:6px">العيلة الكبيرة</p>
     <label class="check"><input type="checkbox" id="oCompact" ${S.compact?'checked':''}> كروت صغيرة (الصورة والاسم الأول بس) عشان الشجرة تبان كلها</label>
-    <div class="fld"><span class="lbl">اطوي الفروع</span><div class="seg" id="oFold">${[3,4,5].filter(g=>g<gens).map(g=>`<button type="button" data-g="${g}">لحد الجيل ${AR(g)}</button>`).join('')}<button type="button" data-g="0">افرد الكل</button></div>
-    <span class="hint">أو دوس على علامة <b>−</b> اللي على أي كارت عشان تطوي فرعه لوحده.</span></div>
   </div>`);
   $('#dlgIn').querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{ S.colorMode=b.dataset.m; ls.set('ft-color',S.colorMode); dlg.close(); render(); });
   $('#oCompact').onchange=e=>{ S.compact=e.target.checked; ls.set('ft-compact',S.compact); if(S.view!=='classic'&&S.compact){ S.view='classic'; ls.set('ft-view','classic'); } render(); fit(); };
-  $('#oFold').querySelectorAll('[data-g]').forEach(b=>b.onclick=()=>{ dlg.close(); const g=+b.dataset.g; if(g) foldFrom(g); else unfoldAll(); });
 };
 
 /* ---------- poster export ---------- */
@@ -883,6 +904,62 @@ function unfoldAll(){ S.folds=new Set(); saveFolds(); render(); fit(); }
 S.compact=!!ls.get('ft-compact',false);
 
 /* ---------- undo: every change remembers what it replaced ---------- */
+/* ---------- overview labels ----------
+   When the whole family fits on screen the cards are too small to read, so the head of every big branch
+   gets a readable label. Tapping a label zooms straight into that branch. */
+const olab=$('#olab'); let OL=[];
+const OV_K={classic:.5,tree:.62,radial:.75};
+function buildOverview(){
+  OL=[]; olab.innerHTML=''; const L=S.lay; if(!(S.view in OV_K)||!L?.pos||!S.forest) return;
+  const cw=L.dims?.CW||CW, ch=L.dims?.CH||CH;
+  const box=id=>{ const c=L.pos.get(id); if(!c) return null; const w=c.w||cw, h=c.h||ch; return [c.x,c.y,c.x+w,c.y+h]; };
+  (function walk(n){ if(n.ref) return [n.id]; const ids=[n.id,...n.spouses.map(x=>x.id)]; for(const c of n.children) ids.push(...walk(c));
+    const size=ids.length+(n.folded||0), b0=box(n.id);
+    if(b0&&(n.children.length&&size>=4||n.folded>=3)){
+      let b=[...b0]; for(const id of ids){ const q=box(id); if(q){ b[0]=Math.min(b[0],q[0]); b[1]=Math.min(b[1],q[1]); b[2]=Math.max(b[2],q[2]); b[3]=Math.max(b[3],q[3]); } }
+      OL.push({id:n.id,x:(b0[0]+b0[2])/2,y:(b0[1]+b0[3])/2,bb:b,size,depth:n.depth,folded:n.folded||0}); }
+    return ids; })({ref:false,id:null,spouses:[],children:S.forest,depth:-1});
+  const total=S.people.size||1; OL=OL.filter(o=>o.id&&(o.folded||o.size<total*.8)).sort((a,b)=>b.size-a.size||a.depth-b.depth).slice(0,40);
+  olab.innerHTML=OL.map((o,i)=>{ const p=P(o.id); const nm=p?nameInfo(p.id).units.slice(0,2).join(' '):'';
+    return `<button class="ob lv${Math.min(o.depth,2)}" data-ol="${i}" style="--c:${esc(S.colors?.get(o.id)||'var(--brand)')}"><i>${o.folded?'+':`<img src="${esc(imgSrc(p))}" alt="">`}</i><b>${esc(nm)}</b><small>${AR(o.size)} فرد</small></button>`; }).join('');
+  [...olab.children].forEach((el,i)=>{ OL[i].el=el; });
+  measureOverview(); placeOverview(); }
+function measureOverview(){ for(const o of OL){ if(o.el&&o.el.offsetWidth){ o.w=o.el.offsetWidth; o.h=o.el.offsetHeight; } } }
+function placeOverview(){
+  const thr=OV_K[S.view]; const on=!!thr&&OL.length>1&&view.k<thr; olab.classList.toggle('on',on); if(!on) return;
+  if(OL.some(o=>!o.w)) measureOverview();
+  const I=insets(), boxes=[];
+  for(const o of OL){ const w=o.w||120, h=o.h||32; let x=view.x+o.x*view.k, y=view.y+o.y*view.k;
+    // keep a label on screen while its branch is still partly visible
+    const bx0=view.x+o.bb[0]*view.k, bx1=view.x+o.bb[2]*view.k; if(bx1>I.left&&bx0<I.W-I.right) x=Math.min(Math.max(x,I.left+w/2),I.W-I.right-w/2);
+    let b=null;
+    for(const dy of [0,-(h+6),h+6]){ const c=[x-w/2,y+dy-h/2,x+w/2,y+dy+h/2];
+      if(!(c[2]>I.left&&c[0]<I.W-I.right&&c[1]>I.top&&c[3]<I.H-I.bottom)) continue;
+      if(boxes.some(q=>q[0]<c[2]+6&&c[0]<q[2]+6&&q[1]<c[3]+4&&c[1]<q[3]+4)) continue; b=c; y+=dy; break; }
+    const ok=!!b; if(ok) boxes.push(b); o.el.classList.toggle('hid',!ok);
+    o.el.style.transform=`translate(${(x-w/2).toFixed(1)}px,${(y-h/2).toFixed(1)}px)`; } }
+olab.addEventListener('click',e=>{ const b=e.target.closest('[data-ol]'); if(!b) return; const o=OL[+b.dataset.ol]; if(!o) return;
+  if(o.folded){ toggleFold(o.id); return; }
+  fitBox({x:o.bb[0],y:o.bb[1],w:o.bb[2]-o.bb[0],h:o.bb[3]-o.bb[1]},true,.95); });
+
+/* ---------- the generations panel: one simple place to fold and unfold ---------- */
+function fullGens(){ const keep=S.folds; S.folds=new Set(); const g=layout().gens; S.folds=keep; return g; }
+function renderFoldBar(){
+  const b=$('#bFold'); if(!b) return; b.querySelector('.dot').hidden=!S.folds.size;
+  if($('#foldBar').hidden) return;
+  const cur=S.lay?.gens||0, full=fullGens();
+  $('#fbN').textContent=AR(cur); $('#fbOf').textContent=cur>=full&&!S.folds.size?`كل الأجيال ظاهرة (${AR(full)})`:`${cur===1?'جيل ظاهر':'أجيال ظاهرة'} من ${AR(full)}`;
+  $('#fbLess').disabled=cur<=1; $('#fbMore').disabled=cur>=full&&!S.folds.size;
+  $('#fbAll').classList.toggle('on',!S.folds.size); $('#fbMin').classList.toggle('on',!!S.folds.size&&cur<=2); }
+function showFoldBar(on){ $('#foldBar').hidden=!on; $('#bFold').setAttribute('aria-expanded',String(on)); renderFoldBar(); }
+$('#bFold').onclick=()=>showFoldBar($('#foldBar').hidden);
+$('#fbLess').onclick=()=>{ const cur=S.lay?.gens||0; if(cur>1) foldFrom(cur-1); };
+$('#fbMore').onclick=()=>{ const cur=S.lay?.gens||0, full=fullGens(); if(cur+1>=full) unfoldAll(); else foldFrom(cur+1); };
+$('#fbMin').onclick=()=>foldFrom(2);
+$('#fbAll').onclick=()=>unfoldAll();
+document.addEventListener('pointerdown',e=>{ if(!$('#foldBar').hidden&&!e.target.closest('#foldBar,#bFold,#dlg')) showFoldBar(false); },true);
+addEventListener('resize',()=>{ measureOverview(); placeOverview(); });
+
 const UNDO=[]; let undoGroup=null, undoing=false;
 function undoBegin(label){ if(!undoing) undoGroup={label,before:new Map()}; }
 function undoEnd(){ if(undoGroup&&undoGroup.before.size){ UNDO.push(undoGroup); if(UNDO.length>40) UNDO.shift(); } undoGroup=null; updUndo(); }

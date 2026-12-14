@@ -59,14 +59,20 @@
     <div class="banner" id="demoBar" hidden><span>ده مثال للتجربة، مش هيتحفظ</span><button id="exitDemo">اخرج من المثال</button></div>
     <div class="branchbar" id="branchBar" hidden><span id="branchTxt"></span><button id="showAll">الشجرة كلها</button></div>
     <div class="legend" id="legend" hidden></div>
-    <div class="viewbar" id="viewbar" hidden>
-      <div class="vseg" role="tablist" aria-label="شكل الشجرة"><button data-v="classic">كروت</button><button data-v="tree">شجرة</button><button data-v="garden">٣D</button><button data-v="radial">دائرة</button><button data-v="globe">كورة</button></div>
-      <button class="ibtn" id="bColor" title="تلوين" aria-label="تلوين الشجرة"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 0 18c1.2 0 2-.8 2-1.8 0-.5-.2-.9-.5-1.3-.3-.3-.5-.8-.5-1.2 0-1 .8-1.7 1.8-1.7H17a4 4 0 0 0 4-4C21 6.5 17 3 12 3z"/><circle cx="7.5" cy="11" r="1.2" fill="currentColor"/><circle cx="10" cy="7" r="1.2" fill="currentColor"/><circle cx="15" cy="7" r="1.2" fill="currentColor"/></svg></button>
+    <div class="olab" id="olab" aria-label="فروع العيلة"></div>
+    <div class="foldbar" id="foldBar" hidden role="dialog" aria-label="الأجيال اللي ظاهرة">
+      <div class="fb-top"><button class="ibtn" id="fbLess" aria-label="جيل أقل"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 12h14"/></svg></button>
+        <div class="fb-t"><b id="fbN"></b><span id="fbOf"></span></div>
+        <button class="ibtn" id="fbMore" aria-label="جيل زيادة"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button></div>
+      <div class="fb-row"><button id="fbMin">لم الكل</button><button id="fbAll">افرد الكل</button></div>
+      <p class="fb-h">أو دوس على <b>−</b> أو <b>+</b> اللي على أي حد عشان تلم أو تفرد فرعه هو بس.</p>
+      <button class="fb-link" id="bColor">ألوان الشجرة والكروت الصغيرة</button>
     </div>
-    <div class="zoom">
-      <button class="ibtn" id="zIn" aria-label="تكبير"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
-      <button class="ibtn" id="zOut" aria-label="تصغير"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14"/></svg></button>
-      <button class="ibtn" id="zFit" aria-label="ملء الشاشة"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+    <div class="dock" id="viewbar" hidden>
+      <div class="vseg" role="tablist" aria-label="شكل الشجرة"><button data-v="classic">كروت</button><button data-v="tree">شجرة</button><button data-v="garden">٣D</button><button data-v="radial">دائرة</button><button data-v="globe">كورة</button></div>
+      <button class="ibtn dk-fold" id="bFold" aria-expanded="false" aria-controls="foldBar" title="لم وافرد الأجيال"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 20 5-5 5 5"/><path d="m7 4 5 5 5-5"/></svg><span>الأجيال</span><i class="dot" hidden></i></button>
+      <button class="ibtn" id="zFit" aria-label="الشجرة كلها في الشاشة" title="الشجرة كلها في الشاشة"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+      <span class="zpm"><button class="ibtn" id="zOut" aria-label="تصغير"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14"/></svg></button><button class="ibtn" id="zIn" aria-label="تكبير"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button></span>
     </div>
     <button class="fab" id="fab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg><span>إضافة فرد</span></button>
   </main>

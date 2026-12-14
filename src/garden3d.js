@@ -121,11 +121,13 @@ export class Garden {
     const bt = texRep(barkTex('x'), 3, 1), tt = texRep(barkTex('y'), 2, 1.5), lt = texRep(leafTex(), 3, 2);
     const bark = new THREE.MeshStandardMaterial({ color: this.col('--bark'), roughness: 1, map: bt, bumpMap: bt, bumpScale: 2.2 });
     const barkTrunk = new THREE.MeshStandardMaterial({ color: this.col('--bark'), roughness: 1, map: tt, bumpMap: tt, bumpScale: 3 });
-    const leafMats = ['--fol1', '--fol2', '--fol3'].map(c => new THREE.MeshStandardMaterial({ color: this.col(c).multiplyScalar(lt ? 1.35 : 1), roughness: .9, map: lt, bumpMap: lt, bumpScale: 2.5 }));
+    const leafMats = ['--fol1', '--fol2', '--fol3'].map(c => new THREE.MeshStandardMaterial({ color: this.col(c).multiplyScalar((lt ? 1.35 : 1) * (night ? 1.25 : 1)), roughness: .9, map: lt, bumpMap: lt, bumpScale: 2.5 }));
     const sageMat = new THREE.MeshStandardMaterial({ color: this.col('--sage'), roughness: .95 });
     const blMats = ['#f6c6d4', '#fbf8f0', '#f3e2a0'].map(c => new THREE.MeshStandardMaterial({ color: new THREE.Color(c), side: THREE.DoubleSide, roughness: .6 }));
-    this.hemi.groundColor = this.col('--grass1'); this.hemi.intensity = night ? .55 : .95; this.sun.intensity = night ? .35 : .9;
-    this.sun.color = new THREE.Color(night ? 0x9fb3d9 : 0xffffff);
+    // night is moonlit: a cool, fairly bright sky light and a silver key light, so the tree still reads clearly
+    this.hemi.color = new THREE.Color(night ? 0xb9c9ee : 0xffffff); this.hemi.groundColor = this.col('--grass1');
+    this.hemi.intensity = night ? 1.05 : .95; this.sun.intensity = night ? .8 : .9;
+    this.sun.color = new THREE.Color(night ? 0xd2ddf5 : 0xffffff);
     const mesh = (geo, mat) => { const m = new THREE.Mesh(geo, mat); m.castShadow = true; m.receiveShadow = true; g.add(m); return m; };
     // Each family is a real tree: a trunk, then the family opens into a round crown. Childless people
     // (the leaves) are spread along a gentle spiral over a dome, in family order so brothers and sisters
@@ -180,7 +182,7 @@ export class Garden {
           }
         }
         const anchor = C.clone().add(new THREE.Vector3(0, n.depth === 0 ? -16 : 10, 0));
-        if (!this.nodes[n.id] || this.nodes[n.id].ref) this.nodes[n.id] = { anchor, ref: !!n.ref, spouses: n.ref ? [] : n.spouses.filter(s => !s.dup).map(s => s.id) };
+        if (!this.nodes[n.id] || this.nodes[n.id].ref) this.nodes[n.id] = { anchor, gen: n.depth, ref: !!n.ref, spouses: n.ref ? [] : n.spouses.filter(s => !s.dup).map(s => s.id) };
         if (!n.ref) for (const c of n.children) walk(c, { C });
       };
       walk(T.t, null);
@@ -221,7 +223,7 @@ export class Garden {
     });
     // frame the whole family
     this.resize();
-    const fov = this.camera.fov * Math.PI / 180, aspect = Math.max(.45, this.camera.aspect || 1), Rf = maxR + 140 + xCursor;
+    const fov = this.camera.fov * Math.PI / 180, aspect = Math.max(.45, this.camera.aspect || 1), Rf = maxR + 60 + xCursor;
     const need = Math.max((maxTop * .62) / Math.tan(fov / 2), Rf / Math.tan(fov / 2) / aspect) * 1.02;
     this.fit = need; this.fitY = maxTop * .5;
     const sk = forest.length + ':' + Math.round(gR) + ':' + Math.round(aspect * 10);
@@ -262,7 +264,7 @@ export class Garden {
     this.theta += (this.g.theta - this.theta) * k; this.phi += (this.g.phi - this.phi) * k; this.dist += (this.g.dist - this.dist) * k; this.target.lerp(this.g.target, k);
     cam.position.set(this.target.x + this.dist * Math.sin(this.phi) * Math.sin(this.theta), this.target.y + this.dist * Math.cos(this.phi), this.target.z + this.dist * Math.sin(this.phi) * Math.cos(this.theta));
     cam.lookAt(this.target);
-    const W = this.canvas.clientWidth, H = this.canvas.clientHeight, want = this.paused && W < 900 ? H * .27 : 0;
+    const W = this.canvas.clientWidth, H = this.canvas.clientHeight, want = this.paused && W < 900 ? H * .27 : ((this.padBottom || 0) - (this.padTop || 0)) / 2;
     this.shift = (this.shift || 0) + (want - (this.shift || 0)) * .15;
     if (Math.abs(this.shift) > .5) cam.setViewOffset(W, H, 0, this.shift, W, H); else cam.clearViewOffset();
     if (this.scene.fog) { this.scene.fog.near = this.dist + this.gR * 1.6; this.scene.fog.far = this.scene.fog.near + this.gR * 4; }
@@ -283,7 +285,8 @@ export class Garden {
       list.push({ n, vis, x: (v.x + 1) / 2 * w, y: (1 - v.y) / 2 * h, depth, s });
     }
     // nearer and selected tags win; overlapping farther ones fade out
-    const pri = e => (e.n.tags.some(t => t.dataset.id === this.sel) ? -1e9 : 0) + (e.n.tags.some(t => this.hits.has(t.dataset.id)) ? -1e8 : 0) + e.depth;
+    const far = Math.min(1, Math.max(0, (this.dist / this.fit - .35) / .55));
+    const pri = e => (e.n.tags.some(t => t.dataset.id === this.sel) ? -1e9 : 0) + (e.n.tags.some(t => this.hits.has(t.dataset.id)) ? -1e8 : 0) + e.depth / this.dist + far * .3 * (e.n.gen || 0);
     list.sort((a, b) => pri(a) - pri(b));
     const boxes = [];
     for (const e of list) {

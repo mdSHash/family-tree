@@ -12,24 +12,40 @@ const FF = '"Readex Pro","Segoe UI",Tahoma,sans-serif';
 export const PILL = { W: 176, H: 54, GAP: 12, SY: 168 };
 
 export function layoutPainted(forest, P, colors) {
-  const { W: CW, H: CH, GAP, SY } = PILL, HG = 26, TG = 220;
+  const { W: CW, H: CH, GAP, SY } = PILL, HG = 26, TG = 220, IND = 34, RS = CH + 16, STK = 4;
   const unitW = n => n.ref ? CW : CW + n.spouses.length * (CW + GAP);
+  // brothers and sisters without children climb a stem together (up to 4 per stem) instead of one long row
+  const leafy = c => c.ref || !c.children.length;
+  const group = n => { const ch = n.children, lv = ch.filter(leafy); if (lv.length < 2 || (lv.length === 2 && lv.length === ch.length)) return ch.map(c => ({ c }));
+    const cols = Math.ceil(lv.length / STK), rows = Math.ceil(lv.length / cols), out = []; let put = false;
+    for (const c of ch) { if (!leafy(c)) out.push({ c }); else if (!put) { out.push({ stack: lv, cols, rows }); put = true; } } return out; };
   const measure = n => { const uw = unitW(n); if (n.ref || !n.children.length) return (n.w = uw);
-    n.cw = n.children.reduce((s, c) => s + measure(c), 0) + HG * (n.children.length - 1); return (n.w = Math.max(uw, n.cw)); };
-  const place = (n, x) => { n.ux = x + (n.w - unitW(n)) / 2; if (!n.ref && n.children.length) { let cx = x + (n.w - n.cw) / 2; for (const c of n.children) { place(c, cx); cx += c.w + HG; } } };
-  let x = 0; for (const t of forest) { measure(t); place(t, x); x += t.w + TG; }
-  let maxD = 0; const md = n => { maxD = Math.max(maxD, n.depth); if (!n.ref) n.children.forEach(md); }; forest.forEach(md);
+    n.items = group(n);
+    for (const it of n.items) { if (it.c) { it.w = measure(it.c); continue; } it.stack.forEach(measure); it.colW = [];
+      for (let j = 0; j < it.cols; j++) it.colW.push(Math.max(...it.stack.slice(j * it.rows, (j + 1) * it.rows).map(c => c.w)));
+      it.w = it.colW.reduce((a, w) => a + IND + w, 0) + HG * (it.cols - 1); }
+    n.cw = n.items.reduce((s, it) => s + it.w, 0) + HG * (n.items.length - 1); return (n.w = Math.max(uw, n.cw)); };
+  const place = (n, x) => { n.ux = x + (n.w - unitW(n)) / 2; if (n.ref || !n.children.length) return;
+    let cx = x + (n.w - n.cw) / 2;
+    for (const it of n.items) {
+      if (it.c) { it.c.lift = 0; it.c.stem = null; place(it.c, cx); cx += it.w + HG; continue; }
+      let sx = cx; for (let j = 0; j < it.cols; j++) { const x0 = sx + IND; it.stack.slice(j * it.rows, (j + 1) * it.rows).forEach((c, i) => { place(c, x0); c.lift = i * RS; c.stem = x0 - IND / 2; }); sx += IND + it.colW[j] + HG; }
+      cx += it.w + HG; } };
+  let x = 0; for (const t of forest) { t.lift = 0; t.stem = null; measure(t); place(t, x); x += t.w + TG; }
+  let maxD = 0, maxUp = 0; const md = n => { maxD = Math.max(maxD, n.depth); maxUp = Math.max(maxUp, n.depth * SY + (n.lift || 0)); if (!n.ref) n.children.forEach(md); }; forest.forEach(md);
   const padX = 90, top = 110, bottom = 170;
-  const W = Math.max(x - TG, CW) + padX * 2, H = top + maxD * SY + CH + bottom;
-  const base = top + CH / 2 + maxD * SY;
+  const W = Math.max(x - TG, CW) + padX * 2, H = top + maxUp + CH + bottom;
+  const base = top + CH / 2 + maxUp;
   // RTL: eldest on the right, so mirror x
   const X = px => W - padX - px;
   const nodes = [], branches = [], trunks = [];
   const walk = (n, parent) => {
-    const own = X(n.ux + CW / 2), y = base - n.depth * SY, col = colors.get(n.id);
+    const own = X(n.ux + CW / 2), y = base - n.depth * SY - (n.lift || 0), col = colors.get(n.id);
     nodes.push({ id: n.id, x: own, y, kind: n.ref ? 'ref' : 'p', depth: n.depth, color: col, folded: n.folded || 0, kids: n.kids || 0 });
     if (!n.ref) n.spouses.forEach((s, i) => nodes.push({ id: s.id, x: X(n.ux + CW / 2 + (i + 1) * (CW + GAP)), y, kind: s.dup ? 'dup' : 'sp', depth: n.depth, color: colors.get(s.id) || col, of: n.id }));
-    if (parent) branches.push({ a: parent.id, b: n.id, ax: parent.x, ay: parent.y, cx: own, cy: y + CH / 2, d: n.depth, fresh: false });
+    if (parent) branches.push(n.stem != null
+      ? { a: parent.id, b: n.id, ax: parent.x, ay: parent.y, cx: X(n.stem), cy: y, d: n.depth, stem: true }
+      : { a: parent.id, b: n.id, ax: parent.x, ay: parent.y, cx: own, cy: y + CH / 2, d: n.depth });
     if (n.depth === 0) trunks.push({ id: n.id, x: own, y });
     if (!n.ref) for (const c of n.children) walk(c, { id: n.id, x: n.spouses.length ? (own + X(n.ux + CW / 2 + (CW + GAP))) / 2 : own, y });
   };
@@ -68,7 +84,7 @@ export function renderPainted(sc, { P, img, yearsTxt, nameOf, sel, hl, fresh, ca
   }
   for (const b of sc.branches) {
     const d = b.d, wa = Math.max(7, w0 * .95 - (d - 1) * 8), wb = Math.max(4, wa * .55);
-    const A = [b.ax, b.ay], B = [b.ax, b.ay - SY * .45], C = [b.cx, b.cy + SY * .4], D = [b.cx, b.cy];
+    const A = [b.ax, b.ay], B = [b.ax, b.ay - SY * .45], C = [b.cx, b.stem ? Math.max(b.cy + 30, b.ay - SY * .9) : b.cy + SY * .4], D = [b.cx, b.cy];
     const mid = `M${f1(A[0])} ${f1(A[1])}C${f1(B[0])} ${f1(B[1])} ${f1(C[0])} ${f1(C[1])} ${f1(D[0])} ${f1(D[1])}`;
     const on = hl.size && hl.has(b.a) && hl.has(b.b);
     let g = `<path class="bark${on ? ' on' : ''}" d="${taper(A, B, C, D, wa, wb)}"/><path class="bhl" stroke-width="${f1(Math.max(1.5, wa * .16))}" d="${mid}" transform="translate(${f1(-wa * .18)} 0)"/>`;
